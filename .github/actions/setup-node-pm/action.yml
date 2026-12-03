@@ -21,9 +21,10 @@ runs:
       with:
         node-version-file: ${{ inputs.node-version-file }}
         cache: npm
-    # A repo that pins npm in package.json devEngines with onFail "error" can't
-    # run `npm ci` on the npm bundled with Node when the versions differ, so
-    # install the pinned one first. Repos without such a pin are unaffected.
+    # When package.json pins npm in devEngines.packageManager and the npm bundled
+    # with Node doesn't satisfy it, install the pinned range so CI installs and
+    # writes lockfiles with the same npm as local dev. Repos with no pin, or whose
+    # pin Node's npm already satisfies, are unaffected.
     - name: Install pinned npm (devEngines)
       if: inputs.package-manager == 'npm'
       shell: bash
@@ -31,19 +32,26 @@ runs:
         range=$(node -e '
           const pm = require("./package.json").devEngines?.packageManager;
           const pin = Array.isArray(pm) ? pm.find((p) => p.name === "npm") : pm;
-          if (pin?.name === "npm" && pin.version && (pin.onFail ?? "error") === "error") {
+          if (pin?.name === "npm" && pin.version && pin.onFail !== "ignore") {
             process.stdout.write(pin.version);
           }
         ')
         if [ -z "$range" ]; then
-          echo "No devEngines npm pin with onFail error; using npm $(npm -v) from Node."
+          echo "No devEngines npm pin; using npm $(npm -v) from Node."
           exit 0
         fi
         if ! [[ "$range" =~ ^[0-9A-Za-z.^~\<\>=\ \|*-]+$ ]]; then
           echo "::error::Unexpected devEngines.packageManager.version: $range"
           exit 1
         fi
-        npm install --global "npm@$range"
+        semver="$(npm root --global)/npm/node_modules/semver"
+        if node -e 'process.exit(require(process.argv[1]).satisfies(process.argv[2], process.argv[3]) ? 0 : 1)' \
+          "$semver" "$(npm -v)" "$range"; then
+          echo "npm $(npm -v) already satisfies devEngines range $range."
+          exit 0
+        fi
+        # Outside the repo, so the project's own devEngines check can't block it.
+        (cd "$RUNNER_TEMP" && npm install --global "npm@$range")
         echo "npm $(npm -v) installed for devEngines range $range"
     - name: Install (npm)
       if: inputs.package-manager == 'npm'

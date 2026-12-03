@@ -92,9 +92,10 @@ jobs:
 
 **Node and npm versions (npm callers).** Node comes from `node-version-file`
 (`.nvmrc`). npm is the one bundled with that Node, unless `package.json` pins
-another in `devEngines.packageManager` with `onFail: "error"`. npm refuses
-`npm ci` on a mismatch then, so every job installs the pinned range first. No
-input to set; repos without such a pin are unaffected.
+another in `devEngines.packageManager` that the bundled npm doesn't satisfy.
+Then every job installs the pinned range first, so CI resolves and checks the
+lockfile with the same npm as local dev. No input to set; repos without a pin,
+or whose pin is already satisfied, are unaffected.
 
 Remote caching via Vercel is optional and not wired up here. If a caller wants
 it, Turborepo reads `TURBO_TOKEN` and `TURBO_TEAM` from the environment, and the
