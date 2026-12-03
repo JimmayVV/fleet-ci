@@ -90,6 +90,13 @@ jobs:
 |---|---|---|
 | `turbo-cache` | `false` | Adds an `actions/cache` step for `.turbo` to every job (checks, test, build, e2e), keyed `turbo-<os>-<sha>` with a `turbo-<os>-` restore prefix, and sets `TURBO_TELEMETRY_DISABLED=1`. Turn it on only when the caller's scripts actually run through Turborepo — the scripts themselves stay whatever the caller's `package.json` says. |
 
+**Node and npm versions (npm callers).** Node comes from `node-version-file`
+(`.nvmrc`). npm is the one bundled with that Node, unless `package.json` pins
+another in `devEngines.packageManager` that the bundled npm doesn't satisfy.
+Then every job installs the pinned range first, so CI resolves and checks the
+lockfile with the same npm as local dev. No input to set; repos without a pin,
+or whose pin is already satisfied, are unaffected.
+
 Remote caching via Vercel is optional and not wired up here. If a caller wants
 it, Turborepo reads `TURBO_TOKEN` and `TURBO_TEAM` from the environment, and the
 caller can pass them through `build-secrets`:
