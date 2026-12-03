@@ -21,6 +21,30 @@ runs:
       with:
         node-version-file: ${{ inputs.node-version-file }}
         cache: npm
+    # A repo that pins npm in package.json devEngines with onFail "error" can't
+    # run `npm ci` on the npm bundled with Node when the versions differ, so
+    # install the pinned one first. Repos without such a pin are unaffected.
+    - name: Install pinned npm (devEngines)
+      if: inputs.package-manager == 'npm'
+      shell: bash
+      run: |
+        range=$(node -e '
+          const pm = require("./package.json").devEngines?.packageManager;
+          const pin = Array.isArray(pm) ? pm.find((p) => p.name === "npm") : pm;
+          if (pin?.name === "npm" && pin.version && (pin.onFail ?? "error") === "error") {
+            process.stdout.write(pin.version);
+          }
+        ')
+        if [ -z "$range" ]; then
+          echo "No devEngines npm pin with onFail error; using npm $(npm -v) from Node."
+          exit 0
+        fi
+        if ! [[ "$range" =~ ^[0-9A-Za-z.^~\<\>=\ \|*-]+$ ]]; then
+          echo "::error::Unexpected devEngines.packageManager.version: $range"
+          exit 1
+        fi
+        npm install --global "npm@$range"
+        echo "npm $(npm -v) installed for devEngines range $range"
     - name: Install (npm)
       if: inputs.package-manager == 'npm'
       shell: bash
