@@ -51,8 +51,10 @@ end in `VERDICT: clean` for auto-merge to arm.
 ## The implementation
 
 Everything lives in `JimmayVV/fleet-ci` as reusable workflows, and a project
-repo calls them in a few lines. Change a policy here, move the `v1` tag, and
-every repo inherits it. Dependabot's `github-actions` ecosystem bumps the tag.
+repo calls them in a few lines. Change a policy here, move the `v2` tag, and
+every repo inherits it. Dependabot's `github-actions` ecosystem bumps the tag. A
+breaking change gets a new major tag; the README's "Moving a caller from v1 to v2"
+is the pattern.
 
 - `node-ci.yml` lint, typecheck, test, build, optional Playwright, npm or bun
 - `risk.yml` labels `risk:low|medium|high`, arms auto-merge on low

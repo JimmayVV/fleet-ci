@@ -38,7 +38,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ci:
-    uses: JimmayVV/fleet-ci/.github/workflows/node-ci.yml@v1
+    uses: JimmayVV/fleet-ci/.github/workflows/node-ci.yml@v2
     with:
       package-manager: bun
       playwright: true
@@ -52,14 +52,14 @@ on:
     types: [opened, synchronize, reopened]
 jobs:
   risk:
-    uses: JimmayVV/fleet-ci/.github/workflows/risk.yml@v1
+    uses: JimmayVV/fleet-ci/.github/workflows/risk.yml@v2
     with:
       high-paths: |
         convex/**
         **/billing/**
         .github/workflows/release-*.yml
   dependabot:
-    uses: JimmayVV/fleet-ci/.github/workflows/dependabot-automerge.yml@v1
+    uses: JimmayVV/fleet-ci/.github/workflows/dependabot-automerge.yml@v2
 ```
 
 ```yaml
@@ -75,13 +75,14 @@ jobs:
   review:
     if: github.event_name == 'pull_request'
     permissions: { contents: read, pull-requests: write, issues: read, id-token: write }
-    uses: JimmayVV/fleet-ci/.github/workflows/claude-review.yml@v1
+    uses: JimmayVV/fleet-ci/.github/workflows/claude-review.yml@v2
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
   arm:
     if: github.event_name == 'issue_comment'
-    permissions: { contents: write, pull-requests: write }
-    uses: JimmayVV/fleet-ci/.github/workflows/review-automerge.yml@v1
+    # actions: read is required on a private repo (see review-automerge.yml).
+    permissions: { contents: write, pull-requests: write, actions: read }
+    uses: JimmayVV/fleet-ci/.github/workflows/review-automerge.yml@v2
 ```
 
 ## node-ci inputs worth knowing
@@ -104,7 +105,7 @@ caller can pass them through `build-secrets`:
 ```yaml
 jobs:
   ci:
-    uses: JimmayVV/fleet-ci/.github/workflows/node-ci.yml@v1
+    uses: JimmayVV/fleet-ci/.github/workflows/node-ci.yml@v2
     with:
       turbo-cache: true
     secrets:
@@ -142,7 +143,7 @@ for node-ci.yml.
   zero approving reviews. `rulesets/default-branch.json` is the template;
   edit the check names to match the caller's job names.
 - `CLAUDE_CODE_OAUTH_TOKEN` secret for the review workflow.
-- `dependabot.yml` with a `github-actions` ecosystem so the `@v1` tag here
+- `dependabot.yml` with a `github-actions` ecosystem so the `@v2` tag here
   gets bumped as a low-risk PR.
 
 ## Releasing a change here
@@ -150,7 +151,23 @@ for node-ci.yml.
 Edit, commit, then move the tag:
 
 ```
-git tag -f v1 && git push -f origin v1
+git tag -f v2 && git push -f origin v2
 ```
 
-Callers pinned to `@v1` pick it up on their next run.
+Callers pinned to `@v2` pick it up on their next run. A change that would break a
+caller as it stands (a new permission it must grant, a removed input) gets a new
+major tag instead, and the old tag stays where it is.
+
+## Moving a caller from v1 to v2
+
+`v1` is frozen. v2's one breaking change: `review-automerge.yml` needs
+`actions: read`, which the caller's `arm` job must grant, or the job fails at startup
+with no logs. On a private repo, v1's arm job can never arm a `risk:medium` PR,
+because listing the head's workflow runs answers 403 without that permission.
+
+1. Change every `JimmayVV/fleet-ci/...@v1` in the repo's workflows to `@v2`.
+2. Add `actions: read` to the `arm` job's `permissions`.
+
+Dependabot's `github-actions` update offers the bump from v1 to v2 as a major, which
+`risk.yml` labels high. That PR changes only the tag, so add step 2 to it by hand
+before merging.
