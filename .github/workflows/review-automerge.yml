@@ -23,11 +23,14 @@ on:
         default: |
           github-actions[bot]
           claude[bot]
-          claude[bot]
 
+# actions: read lets the arm step list the head's workflow runs. A public repo's
+# runs are readable without it, but a private repo's answer 403, so on a private
+# repo no risk:medium PR could arm. The caller's job must grant it too.
 permissions:
   contents: write
   pull-requests: write
+  actions: read
 
 jobs:
   arm:
@@ -99,7 +102,7 @@ jobs:
       - name: Require a ruleset with status checks
         if: steps.check.outputs.ok == 'true'
         id: guard
-        uses: JimmayVV/fleet-ci/.github/actions/merge-guard@v1
+        uses: JimmayVV/fleet-ci/.github/actions/merge-guard@v2
         with:
           base: ${{ steps.base.outputs.ref }}
       - name: Enable auto-merge

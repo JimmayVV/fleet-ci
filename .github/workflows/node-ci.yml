@@ -89,7 +89,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Setup toolchain
-        uses: JimmayVV/fleet-ci/.github/actions/setup-node-pm@v1
+        uses: JimmayVV/fleet-ci/.github/actions/setup-node-pm@v2
         with:
           package-manager: ${{ inputs.package-manager }}
           node-version-file: ${{ inputs.node-version-file }}
@@ -121,7 +121,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Setup toolchain
-        uses: JimmayVV/fleet-ci/.github/actions/setup-node-pm@v1
+        uses: JimmayVV/fleet-ci/.github/actions/setup-node-pm@v2
         with:
           package-manager: ${{ inputs.package-manager }}
           node-version-file: ${{ inputs.node-version-file }}
@@ -147,7 +147,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Setup toolchain
-        uses: JimmayVV/fleet-ci/.github/actions/setup-node-pm@v1
+        uses: JimmayVV/fleet-ci/.github/actions/setup-node-pm@v2
         with:
           package-manager: ${{ inputs.package-manager }}
           node-version-file: ${{ inputs.node-version-file }}
@@ -179,7 +179,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Setup toolchain
-        uses: JimmayVV/fleet-ci/.github/actions/setup-node-pm@v1
+        uses: JimmayVV/fleet-ci/.github/actions/setup-node-pm@v2
         with:
           package-manager: ${{ inputs.package-manager }}
           node-version-file: ${{ inputs.node-version-file }}
