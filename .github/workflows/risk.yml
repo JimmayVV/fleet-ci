@@ -90,12 +90,17 @@ jobs:
           HIGH_MIN: ${{ inputs.high-min-lines }}
           MAX_DIRS: ${{ inputs.max-top-dirs }}
         run: |
-          gh pr view "$PR" --json files,additions,deletions > pr.json
+          gh pr view "$PR" --json additions,deletions > pr.json
+          # A rename counts under its old path too, so moving a protected file somewhere
+          # low can't pass as low. gh pr view lists only the new path; the REST list has
+          # previous_filename.
+          gh api --paginate "repos/$GH_REPO/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
           python3 - <<'PY'
           import json, os, fnmatch, re
 
           pr = json.load(open("pr.json"))
-          files = [f["path"] for f in pr["files"]]
+          files = sorted({line.strip() for line in open("files.txt") if line.strip()})
           lines = pr["additions"] + pr["deletions"]
 
           def globs(s):
