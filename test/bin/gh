@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Fake gh for test/run-step.ts. See that file for the FAKE_* variables.
+args="$*"
+filter="."
+prev=""
+for a in "$@"; do
+  if [ "$prev" = "--jq" ]; then filter="$a"; fi
+  prev="$a"
+done
+case "$args" in
+  *"/comments"*) jq -r "$filter" <<< "$FAKE_COMMENTS" ;;
+  *"actions/runs"*) jq -r "$filter" <<< "$FAKE_RUNS" ;;
+  "pr view"*"headRefOid"*) printf '%s\n' "$FAKE_HEAD_NOW" ;;
+  "pr comment"*)
+    file=""
+    prev=""
+    for a in "$@"; do
+      if [ "$prev" = "--body-file" ]; then file="$a"; fi
+      prev="$a"
+    done
+    cp "$file" "$FAKE_POSTED"
+    ;;
+  *) echo "fake gh: unhandled: $args" >&2; exit 99 ;;
+esac

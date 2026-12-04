@@ -168,6 +168,11 @@ for node-ci.yml.
 
 ## Releasing a change here
 
+Test a workflow's shell steps in `test/`: `bun test test/` runs each step's real
+script with a fake `gh` (see `test/run-step.ts`), and the Self-test workflow runs it
+on every PR. A new or changed step gets a test there, including the cases it must
+stay silent on.
+
 Edit, commit, then move the tag:
 
 ```
