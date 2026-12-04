@@ -148,7 +148,9 @@ jobs:
           marker="<!-- fleet-ci:ready-for-human ${HEAD} -->"
           # Read into a variable before grepping: under pipefail, grep -q
           # closing the pipe early would fail gh and read as "not found".
-          bodies=$(gh api "repos/$GH_REPO/issues/$PR/comments?per_page=100" --paginate --jq '.[].body')
+          # Only our own markers count, so nobody can paste one to suppress the ask.
+          bodies=$(gh api "repos/$GH_REPO/issues/$PR/comments?per_page=100" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
           if grep -qF "$marker" <<< "$bodies"; then echo "already asked about ${HEAD:0:7}"; exit 0; fi
           # Wait for every workflow run on the head to finish green: a red run is
           # the author's to fix, not the owner's. This reads runs through the
@@ -158,12 +160,18 @@ jobs:
           finished=false
           for _ in $(seq 1 40); do
             runs=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$HEAD&event=pull_request&per_page=100" \
-              --jq '[.workflow_runs[] | {name, status, conclusion}]')
+              --jq '[.workflow_runs[] | {name, workflow_id, created_at, status, conclusion}]')
             if [ "$(jq '[.[] | select(.status != "completed")] | length' <<< "$runs")" -eq 0 ]; then finished=true; break; fi
             sleep 15
           done
           if [ "$finished" != true ]; then echo "runs on ${HEAD:0:7} still going after 10 minutes; not asking"; exit 0; fi
-          red=$(jq -r '[.[] | select(.conclusion as $c | ["success", "skipped", "neutral"] | index($c) | not) | "\(.name) (\(.conclusion))"] | join(", ")' <<< "$runs")
+          # Judge only each workflow's newest run: an older one may have been
+          # replaced. A cancelled run isn't a failure (a shared concurrency group
+          # can cancel it from another PR), and the ruleset's required checks
+          # still gate the merge itself.
+          red=$(jq -r 'group_by(.workflow_id) | map(max_by(.created_at))
+            | [.[] | select(.conclusion as $c | ["success", "skipped", "neutral", "cancelled"] | index($c) | not)
+            | "\(.name) (\(.conclusion))"] | join(", ")' <<< "$runs")
           if [ -n "$red" ]; then echo "not green on ${HEAD:0:7}: $red; not asking"; exit 0; fi
           # A push during the wait gets its own review and its own ask.
           now=$(gh pr view "$PR" --json headRefOid -q .headRefOid)
