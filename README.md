@@ -132,7 +132,8 @@ covers all four.
   On a public repo that is public too, like the PR itself.
 - **It can't review its own workflow:** claude-code-action skips the review on a
   PR that changes the caller's review workflow, because the file must match the
-  default branch's. A change to `review.yml` gets no verdict and needs a human merge.
+  default branch's. Such a PR gets a "Review skipped" warning instead of the
+  failure, and needs a human review and merge.
 
 ## Caller permissions
 
