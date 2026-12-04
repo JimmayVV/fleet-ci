@@ -11,7 +11,7 @@ auto-merge. Change a policy here, tag it, and Dependabot rolls it out.
 | `node-ci.yml` | `pull_request`, `push` to main | Lint, typecheck, test, build, optional Playwright. npm or bun. |
 | `risk.yml` | `pull_request` | Labels the PR `risk:low` / `risk:medium` / `risk:high`. Arms auto-merge on low. |
 | `claude-review.yml` | `pull_request` | Claude Code review that ends with `VERDICT: clean` or `VERDICT: findings`. |
-| `review-automerge.yml` | `issue_comment` (created) | Arms auto-merge on `risk:medium` when the verdict is clean. |
+| `review-automerge.yml` | `issue_comment` (created) | Arms auto-merge on `risk:medium` when the verdict is clean. On `risk:high`, @mentions the owner (or the `notify` input) once the verdict is clean and every run on the head is green, so that email means "this needs you". |
 | `dependabot-automerge.yml` | `pull_request` | Arms auto-merge on Dependabot patch and minor updates. |
 
 ## Risk tiers

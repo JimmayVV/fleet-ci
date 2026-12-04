@@ -1,12 +1,14 @@
 name: Review auto-merge
 
 # Arms auto-merge on a risk:medium PR once the review bot posts a comment
-# ending in "VERDICT: clean". Call this from an `issue_comment` (types:
-# [created]) workflow in the project repo.
+# ending in "VERDICT: clean". On a risk:high PR, which only a human merges, it
+# instead @mentions the owner once every workflow run on the head is green, so the one
+# email that means "this needs you" stands out from the bot traffic. Call this
+# from an `issue_comment` (types: [created]) workflow in the project repo.
 #
-# Guards: the PR must carry risk:medium, and the comment must come from a bot
-# or from the repository owner. A drive-by contributor pasting the verdict
-# line does not qualify.
+# Guards: the PR must carry risk:medium or risk:high, and the comment must come
+# from a bot or from the repository owner. A drive-by contributor pasting the
+# verdict line does not qualify.
 
 on:
   workflow_call:
@@ -23,6 +25,10 @@ on:
         default: |
           github-actions[bot]
           claude[bot]
+      notify:
+        description: Login to @mention when a risk:high PR is ready for a human merge. Empty means the repository owner.
+        type: string
+        default: ""
 
 # actions: read lets the arm step list the head's workflow runs. A public repo's
 # runs are readable without it, but a private repo's answer 403, so on a private
@@ -39,7 +45,13 @@ jobs:
       github.event.issue.pull_request &&
       contains(github.event.comment.body, 'VERDICT: clean')
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # One run per PR at a time, so two verdicts can't both post the ask.
+    concurrency:
+      group: review-automerge-${{ github.event.issue.number }}
+      cancel-in-progress: false
+    # Up to 10 minutes waiting for the head's review, then up to 10 for a
+    # risk:high PR's other runs.
+    timeout-minutes: 25
     steps:
       - name: Check author and label
         id: check
@@ -61,13 +73,18 @@ jobs:
           if [ "$ASSOC" = "OWNER" ]; then ok=true; fi
           if [ "$AUTHOR_TYPE" = "Bot" ] && printf '%s\n' "$BOTS" | grep -qxF "$AUTHOR"; then ok=true; fi
           labels=$(gh pr view "$PR" --json labels -q '.labels[].name')
-          echo "$labels" | grep -qx 'risk:medium' || ok=false
+          tier=none
+          if grep -qx 'risk:medium' <<< "$labels"; then tier=medium; fi
+          if grep -qx 'risk:high' <<< "$labels"; then tier=high; fi
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          if [ "$tier" = none ]; then echo "labels=[$labels]: nothing to arm or ask"; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           # The verdict must be for the PR as it stands. A review of an older
           # commit can post its comment after a newer commit was pushed, and the
           # bot posts before its own run finishes. So wait for the Review run of
           # the current head to finish, then judge by the bot's latest comment
           # since that run started: a stale clean verdict loses to it.
           head=$(gh pr view "$PR" --json headRefOid -q .headRefOid)
+          echo "head=$head" >> "$GITHUB_OUTPUT"
           for _ in $(seq 1 40); do
             runs=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$head&event=pull_request&per_page=50" \
               | jq --arg wf "$WORKFLOW" '[.workflow_runs[] | select(.name == $wf)]')
@@ -92,7 +109,7 @@ jobs:
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
           echo "author=$AUTHOR type=$AUTHOR_TYPE assoc=$ASSOC labels=[$labels] -> $ok"
       - name: Resolve base branch
-        if: steps.check.outputs.ok == 'true'
+        if: steps.check.outputs.ok == 'true' && steps.check.outputs.tier == 'medium'
         id: base
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,15 +117,65 @@ jobs:
           PR: ${{ github.event.issue.number }}
         run: echo "ref=$(gh pr view "$PR" --json baseRefName -q .baseRefName)" >> "$GITHUB_OUTPUT"
       - name: Require a ruleset with status checks
-        if: steps.check.outputs.ok == 'true'
+        if: steps.check.outputs.ok == 'true' && steps.check.outputs.tier == 'medium'
         id: guard
         uses: JimmayVV/fleet-ci/.github/actions/merge-guard@v2
         with:
           base: ${{ steps.base.outputs.ref }}
       - name: Enable auto-merge
-        if: steps.check.outputs.ok == 'true' && steps.guard.outputs.protected == 'true'
+        if: steps.check.outputs.ok == 'true' && steps.check.outputs.tier == 'medium' && steps.guard.outputs.protected == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.issue.number }}
         run: gh pr merge --auto --${{ inputs.merge-method }} "$PR"
+      # A risk:high PR never auto-merges. When its review is clean and every
+      # workflow run on its head is green, @mention the owner. The comment comes from
+      # github-actions, so it notifies them even when the PR was opened with
+      # their own token (GitHub never notifies you of your own actions). It
+      # posts once per head commit and never contains a verdict line, so it
+      # can't arm anything.
+      - name: Ask a human to merge (high)
+        if: steps.check.outputs.ok == 'true' && steps.check.outputs.tier == 'high'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+          HEAD: ${{ steps.check.outputs.head }}
+          NOTIFY: ${{ inputs.notify }}
+        run: |
+          who=${NOTIFY:-$GITHUB_REPOSITORY_OWNER}
+          marker="<!-- fleet-ci:ready-for-human ${HEAD} -->"
+          # Read into a variable before grepping: under pipefail, grep -q
+          # closing the pipe early would fail gh and read as "not found".
+          # Only our own markers count, so nobody can paste one to suppress the ask.
+          bodies=$(gh api "repos/$GH_REPO/issues/$PR/comments?per_page=100" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]") | .body')
+          if grep -qF "$marker" <<< "$bodies"; then echo "already asked about ${HEAD:0:7}"; exit 0; fi
+          # Wait for every workflow run on the head to finish green: a red run is
+          # the author's to fix, not the owner's. This reads runs through the
+          # Actions API (actions: read, already granted) rather than the Checks
+          # API, which would need a permission callers don't grant, and a called
+          # workflow asking for more than its caller allows fails to start.
+          finished=false
+          for _ in $(seq 1 40); do
+            runs=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$HEAD&event=pull_request&per_page=100" \
+              --jq '[.workflow_runs[] | {name, workflow_id, created_at, status, conclusion}]')
+            if [ "$(jq '[.[] | select(.status != "completed")] | length' <<< "$runs")" -eq 0 ]; then finished=true; break; fi
+            sleep 15
+          done
+          if [ "$finished" != true ]; then echo "runs on ${HEAD:0:7} still going after 10 minutes; not asking"; exit 0; fi
+          # Judge only each workflow's newest run: an older one may have been
+          # replaced. A cancelled run isn't a failure (a shared concurrency group
+          # can cancel it from another PR), and the ruleset's required checks
+          # still gate the merge itself.
+          red=$(jq -r 'group_by(.workflow_id) | map(max_by(.created_at))
+            | [.[] | select(.conclusion as $c | ["success", "skipped", "neutral", "cancelled"] | index($c) | not)
+            | "\(.name) (\(.conclusion))"] | join(", ")' <<< "$runs")
+          if [ -n "$red" ]; then echo "not green on ${HEAD:0:7}: $red; not asking"; exit 0; fi
+          # A push during the wait gets its own review and its own ask.
+          now=$(gh pr view "$PR" --json headRefOid -q .headRefOid)
+          if [ "$now" != "$HEAD" ]; then echo "head moved to ${now:0:7}; leaving it to that review"; exit 0; fi
+          printf '@%s ready for your merge: the review is clean on %s and its checks pass. This PR is risk:high, so it waits for a human.\n\n%s\n' \
+            "$who" "${HEAD:0:7}" "$marker" > "$RUNNER_TEMP/ask.md"
+          gh pr comment "$PR" --body-file "$RUNNER_TEMP/ask.md"

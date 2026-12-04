@@ -59,7 +59,8 @@ is the pattern.
 - `node-ci.yml` lint, typecheck, test, build, optional Playwright, npm or bun
 - `risk.yml` labels `risk:low|medium|high`, arms auto-merge on low
 - `claude-review.yml` review ending in a verdict line
-- `review-automerge.yml` arms auto-merge on medium when the verdict is clean
+- `review-automerge.yml` arms auto-merge on medium when the verdict is clean,
+  and on high @mentions the owner once the verdict is clean and the runs are green
 - `dependabot-automerge.yml` patch and minor auto-merge, majors flagged high
 - `rulesets/default-branch.json` required checks, zero required reviews, squash only
 
