@@ -125,6 +125,9 @@ covers all four.
 - **How it posts:** it writes the comment to a file with its Write tool and runs
   `gh pr comment --body-file`. A long comment squeezed into one quoted shell
   command was often refused by the tool allowlist, and the run ended without posting.
+- **No helper agents:** on a large PR it used to hand slices to background
+  agents, and its session ended waiting for them, so nothing was posted. The
+  Agent tool is now disallowed.
 - **When it doesn't post:** the run fails with "No review verdict", so the check
   goes red instead of passing silently.
 - **Diagnosing a failure:** the reviewer's full output is in the run log
@@ -132,7 +135,8 @@ covers all four.
   On a public repo that is public too, like the PR itself.
 - **It can't review its own workflow:** claude-code-action skips the review on a
   PR that changes the caller's review workflow, because the file must match the
-  default branch's. A change to `review.yml` gets no verdict and needs a human merge.
+  default branch's. Such a PR gets a "Review skipped" warning instead of the
+  failure, and needs a human review and merge.
 
 ## Caller permissions
 

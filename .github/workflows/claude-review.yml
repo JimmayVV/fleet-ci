@@ -81,7 +81,9 @@ jobs:
             pipes, redirects, `$(...)`, heredocs, `cat`, `git` and `head` are
             refused. On a large PR, list files with
             `gh pr diff ${{ github.event.pull_request.number }} --name-only` and
-            read the ones that matter rather than loading the whole diff.
+            read the ones that matter rather than loading the whole diff. Do
+            the whole review yourself, in this session: there are no helper
+            agents, and nothing reaches you after your last turn.
 
             Post exactly one review comment, this way:
             1. Write the whole comment with the Write tool to
@@ -99,7 +101,10 @@ jobs:
             means `findings`. Post even if an earlier review on this PR already
             said the same thing: each push needs its own verdict. Never finish
             without posting.
+          # No helper agents: on a large PR the reviewer handed slices to background
+          # agents and its session ended waiting for them, so nothing was ever posted.
           claude_args: >-
+            --disallowed-tools "Agent,Task"
             --allowed-tools "Write,Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"
 
       # A review that ends without a verdict must not look like a pass: before
@@ -111,13 +116,28 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           SINCE: ${{ steps.start.outputs.at }}
+          # The caller's workflow, e.g. owner/repo/.github/workflows/review.yml@refs/pull/7/merge:
+          # in a called workflow the github context is the caller's.
+          CALLER: ${{ github.workflow_ref }}
         run: |
           verdicts=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments?since=$SINCE&per_page=100" \
             --jq '.[] | select(.user.type == "Bot" and (.user.login | startswith("claude")))
                      | [.body | gsub("\r"; "") | split("\n")[] | sub("\\s+$"; "") | select(. != "")]
                      | last | select(. == "VERDICT: clean" or . == "VERDICT: findings")')
           if [ -z "$verdicts" ]; then
-            echo "::error title=No review verdict::The review finished without posting a comment ending in a VERDICT line. The step above has its full output, or says it skipped because this PR changes the review workflow itself."
+            # claude-code-action won't run on a PR that changes the workflow calling it (the
+            # file must match the default branch's), so no verdict is expected there.
+            caller=${CALLER#*/*/}
+            caller=${caller%@*}
+            # Listed first, not piped to grep -q: under pipefail an early grep exit can
+            # fail gh with SIGPIPE and turn a match into a miss.
+            changed=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files?per_page=100" \
+              --jq '.[] | .filename, (.previous_filename // empty)')
+            if printf '%s\n' "$changed" | grep -qxF "$caller"; then
+              echo "::warning title=Review skipped::This PR changes $caller, so claude-code-action skipped the review. It needs a human review and merge."
+              exit 0
+            fi
+            echo "::error title=No review verdict::The review finished without posting a comment ending in a VERDICT line. Its full output is in the step above."
             exit 1
           fi
           echo "Posted: $verdicts"
