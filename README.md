@@ -125,6 +125,9 @@ covers all four.
 - **How it posts:** it writes the comment to a file with its Write tool and runs
   `gh pr comment --body-file`. A long comment squeezed into one quoted shell
   command was often refused by the tool allowlist, and the run ended without posting.
+- **No helper agents:** on a large PR it used to hand slices to background
+  agents, and its session ended waiting for them, so nothing was posted. The
+  Agent tool is now disallowed.
 - **When it doesn't post:** the run fails with "No review verdict", so the check
   goes red instead of passing silently.
 - **Diagnosing a failure:** the reviewer's full output is in the run log
