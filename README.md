@@ -118,6 +118,22 @@ Note that `build-secrets` is exported before the build and e2e steps only, so
 remote cache would apply to those two jobs; the local `.turbo` cache above
 covers all four.
 
+## The review bot
+
+`claude-review.yml` posts one comment per run, and its last line is the verdict.
+
+- **How it posts:** it writes the comment to a file with its Write tool and runs
+  `gh pr comment --body-file`. A long comment squeezed into one quoted shell
+  command was often refused by the tool allowlist, and the run ended without posting.
+- **When it doesn't post:** the run fails with "No review verdict", so the check
+  goes red instead of passing silently.
+- **Diagnosing a failure:** the reviewer's full output is in the run log
+  (`show_full_output`). The log holds what the reviewer read and wrote about the PR.
+  On a public repo that is public too, like the PR itself.
+- **It can't review its own workflow:** claude-code-action skips the review on a
+  PR that changes the caller's review workflow, because the file must match the
+  default branch's. A change to `review.yml` gets no verdict and needs a human merge.
+
 ## Caller permissions
 
 A caller must grant permissions at least as wide as the workflow it calls,

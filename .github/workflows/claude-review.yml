@@ -48,11 +48,21 @@ jobs:
             echo "present=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # When the review began: the verdict check below accepts only a comment
+      # posted after this, so an older review's comment can't stand in for it.
+      - name: Note the start time
+        if: steps.token.outputs.present == 'true'
+        id: start
+        run: echo "at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
       - name: Run Claude Code review
         if: steps.token.outputs.present == 'true'
         uses: anthropics/claude-code-action@9cdae7f0d995e3ba7c33f226087fdf82a59cd520 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Without this the run log shows nothing of what the reviewer did, so a
+          # review that ends without posting can't be diagnosed.
+          show_full_output: true
           prompt: |
             Review this pull request for a solo maintainer who will read your
             comment instead of doing a first-pass review themselves. Focus on:
@@ -66,14 +76,48 @@ jobs:
 
             ${{ inputs.extra-prompt }}
 
-            Post exactly one review comment with `gh pr comment`. The LAST line
-            of the comment must be exactly one of:
+            How to work within your tools: the PR is checked out, so read files
+            with Read, Grep and Glob. In Bash only the listed gh subcommands run;
+            pipes, redirects, `$(...)`, heredocs, `cat`, `git` and `head` are
+            refused. On a large PR, list files with
+            `gh pr diff ${{ github.event.pull_request.number }} --name-only` and
+            read the ones that matter rather than loading the whole diff.
+
+            Post exactly one review comment, this way:
+            1. Write the whole comment with the Write tool to
+               ${{ github.workspace }}/.review-comment.md
+            2. Run exactly:
+               gh pr comment ${{ github.event.pull_request.number }} --body-file ${{ github.workspace }}/.review-comment.md
+
+            The LAST line of the comment must be exactly one of:
 
                 VERDICT: clean
                 VERDICT: findings
 
             Use `clean` only when you found nothing that should change before
             merge. Anything you would want the author to read before merging
-            means `findings`.
+            means `findings`. Post even if an earlier review on this PR already
+            said the same thing: each push needs its own verdict. Never finish
+            without posting.
           claude_args: >-
-            --allowed-tools "Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+            --allowed-tools "Write,Bash(gh issue view:*),Bash(gh search:*),Bash(gh issue list:*),Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr list:*)"
+
+      # A review that ends without a verdict must not look like a pass: before
+      # this, a run could succeed with no comment, and the PR waited on nothing.
+      - name: Check that a verdict was posted
+        if: steps.token.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SINCE: ${{ steps.start.outputs.at }}
+        run: |
+          verdicts=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments?since=$SINCE&per_page=100" \
+            --jq '.[] | select(.user.type == "Bot" and (.user.login | startswith("claude")))
+                     | [.body | gsub("\r"; "") | split("\n")[] | sub("\\s+$"; "") | select(. != "")]
+                     | last | select(. == "VERDICT: clean" or . == "VERDICT: findings")')
+          if [ -z "$verdicts" ]; then
+            echo "::error title=No review verdict::The review finished without posting a comment ending in a VERDICT line. The step above has its full output, or says it skipped because this PR changes the review workflow itself."
+            exit 1
+          fi
+          echo "Posted: $verdicts"
