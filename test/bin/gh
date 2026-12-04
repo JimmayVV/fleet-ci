@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Fake gh for test/run-step.ts. See that file for the FAKE_* variables.
 args="$*"
+if [ -n "$FAKE_LOG" ]; then printf '%s\n' "$args" >> "$FAKE_LOG"; fi
 filter="."
 prev=""
+method=GET
 for a in "$@"; do
   if [ "$prev" = "--jq" ]; then filter="$a"; fi
+  if [ "$prev" = "-X" ]; then method="$a"; fi
   prev="$a"
 done
 case "$args" in
@@ -19,6 +22,20 @@ case "$args" in
       prev="$a"
     done
     cp "$file" "$FAKE_POSTED"
+    ;;
+  "release create"*) ;;
+  "api "*)
+    # Writes succeed silently; reads answer from FAKE_API, a JSON object whose keys
+    # are path suffixes. A path with no entry answers 404, as gh does.
+    if [ "$method" != GET ]; then exit 0; fi
+    path=""
+    for a in "$@"; do
+      case "$a" in repos/*) path="$a" ;; esac
+    done
+    api=${FAKE_API:-'{}'}
+    key=$(jq -r --arg p "$path" '[keys[] | select(. as $k | $p | endswith($k))] | first // empty' <<< "$api")
+    if [ -z "$key" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
+    jq -c --arg k "$key" '.[$k]' <<< "$api" | jq -r "$filter"
     ;;
   *) echo "fake gh: unhandled: $args" >&2; exit 99 ;;
 esac

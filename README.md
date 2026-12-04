@@ -173,15 +173,21 @@ script with a fake `gh` (see `test/run-step.ts`), and the Self-test workflow run
 on every PR. A new or changed step gets a test there, including the cases it must
 stay silent on.
 
-Edit, commit, then move the tag:
+Merging a PR to `main` is the release. `release.yml` runs Self-test on the merge,
+then cuts a semver release (`v2.1.0`, with notes generated from the merged PRs) and
+moves the floating `v2` tag to it. Callers use `@v2`, so they pick it up on their
+next run. Nobody moves a tag by hand.
 
-```
-git tag -f v2 && git push -f origin v2
-```
+- **Patch** (`v2.1.1`) by default.
+- **Minor** (`v2.2.0`) when the PR carries the `release:minor` label: a new input,
+  workflow or behavior.
+- **Major:** a change that would break a caller as it stands (a new permission it
+  must grant, a removed input) gets a new major tag instead, and `v2` stays where it
+  is. Label the PR `release:major` and the workflow refuses to release it; then
+  create `v3.0.0` and `v3` by hand and move callers deliberately.
 
-Callers pinned to `@v2` pick it up on their next run. A change that would break a
-caller as it stands (a new permission it must grant, a removed input) gets a new
-major tag instead, and the old tag stays where it is.
+To roll back, point `v2` at the previous release:
+`git fetch --tags && git tag -f v2 v2.1.0 && git push -f origin v2`.
 
 ## Moving a caller from v1 to v2
 
