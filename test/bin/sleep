@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Steps poll with sleep; the tests don't wait.
+exit 0
