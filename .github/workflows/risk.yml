@@ -129,7 +129,9 @@ jobs:
           all_low = bool(files) and all(any(match(p, g) for g in low) for p in files)
 
           reasons = []
-          if high_hits: reasons.append(f"touches protected paths: {', '.join(high_hits[:5])}")
+          # Paths go into the Markdown summary as JSON strings, so a newline or a heading in a
+          # filename can't fake a second "Risk tier" line.
+          if high_hits: reasons.append(f"touches protected paths: {', '.join(json.dumps(p) for p in high_hits[:5])}")
           if lines >= high_min: reasons.append(f"{lines} changed lines >= {high_min}")
           if len(top_dirs) > max_dirs: reasons.append(f"{len(top_dirs)} top-level dirs > {max_dirs}")
 
