@@ -1,0 +1,69 @@
+name: Release
+
+# Every merge to main becomes a release once Self-test passes on it: a semver tag
+# (v2.1.0) with notes generated from the merged PRs, and the floating major tag
+# (v2) moved to it. Callers use the floating tag, so they pick the release up on
+# their next run. A PR labeled release:minor bumps the minor, anything else the
+# patch. release:major is refused: a breaking change gets a new major tag by hand.
+# The version logic is release/next-version.ts.
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One release at a time, in merge order.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  test:
+    uses: ./.github/workflows/self-test.yml
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
+      - name: Release and move the major tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # A re-run of an older commit must not move the major tag backwards.
+          head=$(gh api "repos/$GH_REPO/commits/$BRANCH" --jq .sha)
+          if [ "$head" != "$SHA" ]; then
+            echo "::notice title=No release::${SHA:0:7} is no longer the head of $BRANCH; the release of ${head:0:7} covers it"
+            exit 0
+          fi
+          pr=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq '.[0].number // empty')
+          labels=""
+          if [ -n "$pr" ]; then labels=$(gh api "repos/$GH_REPO/issues/$pr/labels" --jq '.[].name'); fi
+          tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | sub("^refs/tags/"; "")')
+          next=$(TAGS="$tags" LABELS="$labels" bun release/next-version.ts)
+          skip=$(sed -n 's/^skip=//p' <<< "$next")
+          if [ -n "$skip" ]; then echo "::warning title=No release::$skip"; exit 0; fi
+          version=$(sed -n 's/^version=//p' <<< "$next")
+          major=$(sed -n 's/^major=//p' <<< "$next")
+          prev=$(sed -n 's/^prev=//p' <<< "$next")
+          gh release create "$version" --target "$SHA" --title "$version" --generate-notes --notes-start-tag "$prev"
+          if gh api "repos/$GH_REPO/git/ref/tags/$major" > /dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$major" -f sha="$SHA" -F force=true > /dev/null
+          else
+            gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$major" -f sha="$SHA" > /dev/null
+          fi
+          echo "Released $version (PR ${pr:-none}); $major now points at ${SHA:0:7}"

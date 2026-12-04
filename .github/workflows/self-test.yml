@@ -1,12 +1,11 @@
 name: Self-test
 
 # Tests fleet-ci's own workflows: test/ runs their shell steps against a fake gh.
-# Callers never use this file.
+# Callers never use this file. On main, release.yml calls it before releasing.
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
