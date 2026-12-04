@@ -90,12 +90,18 @@ jobs:
           HIGH_MIN: ${{ inputs.high-min-lines }}
           MAX_DIRS: ${{ inputs.max-top-dirs }}
         run: |
-          gh pr view "$PR" --json files,additions,deletions > pr.json
+          gh pr view "$PR" --json additions,deletions > pr.json
+          # A rename counts under its old path too, so moving a protected file somewhere
+          # low can't pass as low. gh pr view lists only the new path; the REST list has
+          # previous_filename.
+          gh api --paginate "repos/$GH_REPO/pulls/$PR/files" \
+            --jq '.[] | .filename, (.previous_filename // empty) | @json' > files.txt
           python3 - <<'PY'
           import json, os, fnmatch, re
 
           pr = json.load(open("pr.json"))
-          files = [f["path"] for f in pr["files"]]
+          # One JSON string per line, so a newline inside a filename can't split it in two.
+          files = sorted({json.loads(line) for line in open("files.txt") if line.strip()})
           lines = pr["additions"] + pr["deletions"]
 
           def globs(s):
@@ -123,7 +129,9 @@ jobs:
           all_low = bool(files) and all(any(match(p, g) for g in low) for p in files)
 
           reasons = []
-          if high_hits: reasons.append(f"touches protected paths: {', '.join(high_hits[:5])}")
+          # Paths go into the Markdown summary as JSON strings, so a newline or a heading in a
+          # filename can't fake a second "Risk tier" line.
+          if high_hits: reasons.append(f"touches protected paths: {', '.join(json.dumps(p) for p in high_hits[:5])}")
           if lines >= high_min: reasons.append(f"{lines} changed lines >= {high_min}")
           if len(top_dirs) > max_dirs: reasons.append(f"{len(top_dirs)} top-level dirs > {max_dirs}")
 
