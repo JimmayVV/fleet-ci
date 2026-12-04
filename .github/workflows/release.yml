@@ -3,8 +3,9 @@ name: Release
 # Every merge to main becomes a release once Self-test passes on it: a semver tag
 # (v2.1.0) with notes generated from the merged PRs, and the floating major tag
 # (v2) moved to it. Callers use the floating tag, so they pick the release up on
-# their next run. A PR labeled release:minor bumps the minor, anything else the
-# patch. release:major is refused: a breaking change gets a new major tag by hand.
+# their next run. The labels of every PR since the last release decide the bump:
+# release:minor bumps the minor, anything else the patch, and release:major is
+# refused, because a breaking change gets a new major tag by hand.
 # The version logic is release/next-version.ts.
 
 on:
@@ -50,10 +51,25 @@ jobs:
             echo "::notice title=No release::${SHA:0:7} is no longer the head of $BRANCH; the release of ${head:0:7} covers it"
             exit 0
           fi
-          pr=$(gh api "repos/$GH_REPO/commits/$SHA/pulls" --jq '.[0].number // empty')
-          labels=""
-          if [ -n "$pr" ]; then labels=$(gh api "repos/$GH_REPO/issues/$pr/labels" --jq '.[].name'); fi
           tags=$(gh api "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | sub("^refs/tags/"; "")')
+          prev=$(TAGS="$tags" bun release/next-version.ts | sed -n 's/^prev=//p')
+          # Read the labels of every PR merged since the last release, not just this
+          # commit's: a run whose commit stopped being the head released nothing, so
+          # merges that land close together share one release, and the largest bump
+          # among them wins.
+          prs=""
+          labels=""
+          if [ -n "$prev" ]; then
+            # Assign before looping: a failed call inside `for x in $(...)` escapes -e.
+            commits=$(gh api "repos/$GH_REPO/compare/$prev...$SHA" --jq '.commits[].sha')
+            for commit in $commits; do
+              numbers=$(gh api "repos/$GH_REPO/commits/$commit/pulls" --jq '.[].number')
+              for pr in $numbers; do
+                prs="$prs #$pr"
+                labels="$labels"$'\n'"$(gh api "repos/$GH_REPO/issues/$pr/labels" --jq '.[].name')"
+              done
+            done
+          fi
           next=$(TAGS="$tags" LABELS="$labels" bun release/next-version.ts)
           skip=$(sed -n 's/^skip=//p' <<< "$next")
           if [ -n "$skip" ]; then echo "::warning title=No release::$skip"; exit 0; fi
@@ -66,4 +82,4 @@ jobs:
           else
             gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$major" -f sha="$SHA" > /dev/null
           fi
-          echo "Released $version (PR ${pr:-none}); $major now points at ${SHA:0:7}"
+          echo "Released $version (PRs:${prs:- none}); $major now points at ${SHA:0:7}"
