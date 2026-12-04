@@ -186,6 +186,10 @@ next run. Nobody moves a tag by hand.
   is. Label the PR `release:major` and the workflow refuses to release it; then
   create `v3.0.0` and `v3` by hand and move callers deliberately.
 
+PRs merged close together can share one release: a run whose commit is no longer
+the head of `main` releases nothing, and the next release reads the labels of every
+PR since the last one, so the largest bump wins.
+
 To roll back, point `v2` at the previous release:
 `git fetch --tags && git tag -f v2 v2.1.0 && git push -f origin v2`.
 
