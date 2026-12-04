@@ -95,12 +95,13 @@ jobs:
           # low can't pass as low. gh pr view lists only the new path; the REST list has
           # previous_filename.
           gh api --paginate "repos/$GH_REPO/pulls/$PR/files" \
-            --jq '.[] | .filename, (.previous_filename // empty)' > files.txt
+            --jq '.[] | .filename, (.previous_filename // empty) | @json' > files.txt
           python3 - <<'PY'
           import json, os, fnmatch, re
 
           pr = json.load(open("pr.json"))
-          files = sorted({line.strip() for line in open("files.txt") if line.strip()})
+          # One JSON string per line, so a newline inside a filename can't split it in two.
+          files = sorted({json.loads(line) for line in open("files.txt") if line.strip()})
           lines = pr["additions"] + pr["deletions"]
 
           def globs(s):
