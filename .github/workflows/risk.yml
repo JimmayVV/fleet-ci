@@ -55,6 +55,13 @@ on:
       merge-method:
         type: string
         default: squash
+    secrets:
+      MERGE_APP_CLIENT_ID:
+        description: The merge App's client ID, so merges start push runs and close issues (README, "Merge App")
+        required: false
+      MERGE_APP_PRIVATE_KEY:
+        description: The merge App's private key
+        required: false
 
 permissions:
   contents: read
@@ -183,10 +190,17 @@ jobs:
         uses: JimmayVV/fleet-ci/.github/actions/merge-guard@v2
         with:
           base: ${{ github.event.pull_request.base.ref }}
+      - name: Merge token
+        id: merge-token
+        if: steps.guard.outputs.protected == 'true'
+        uses: JimmayVV/fleet-ci/.github/actions/merge-token@v2
+        with:
+          client-id: ${{ secrets.MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
       - name: Enable auto-merge
         if: steps.guard.outputs.protected == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.merge-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: gh pr merge --auto --${{ inputs.merge-method }} "$PR"

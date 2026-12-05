@@ -29,6 +29,13 @@ on:
         description: Login to @mention when a risk:high PR is ready for a human merge. Empty means the repository owner.
         type: string
         default: ""
+    secrets:
+      MERGE_APP_CLIENT_ID:
+        description: The merge App's client ID, so merges start push runs and close issues (README, "Merge App")
+        required: false
+      MERGE_APP_PRIVATE_KEY:
+        description: The merge App's private key
+        required: false
 
 # actions: read lets the arm step list the head's workflow runs. A public repo's
 # runs are readable without it, but a private repo's answer 403, so on a private
@@ -122,10 +129,17 @@ jobs:
         uses: JimmayVV/fleet-ci/.github/actions/merge-guard@v2
         with:
           base: ${{ steps.base.outputs.ref }}
+      - name: Merge token
+        id: merge-token
+        if: steps.check.outputs.ok == 'true' && steps.check.outputs.tier == 'medium' && steps.guard.outputs.protected == 'true'
+        uses: JimmayVV/fleet-ci/.github/actions/merge-token@v2
+        with:
+          client-id: ${{ secrets.MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
       - name: Enable auto-merge
         if: steps.check.outputs.ok == 'true' && steps.check.outputs.tier == 'medium' && steps.guard.outputs.protected == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.merge-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.issue.number }}
         run: gh pr merge --auto --${{ inputs.merge-method }} "$PR"

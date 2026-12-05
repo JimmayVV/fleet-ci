@@ -58,8 +58,14 @@ jobs:
         convex/**
         **/billing/**
         .github/workflows/release-*.yml
+    secrets:
+      MERGE_APP_CLIENT_ID: ${{ secrets.MERGE_APP_CLIENT_ID }}
+      MERGE_APP_PRIVATE_KEY: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
   dependabot:
     uses: JimmayVV/fleet-ci/.github/workflows/dependabot-automerge.yml@v2
+    secrets:
+      MERGE_APP_CLIENT_ID: ${{ secrets.MERGE_APP_CLIENT_ID }}
+      MERGE_APP_PRIVATE_KEY: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
 ```
 
 ```yaml
@@ -83,6 +89,9 @@ jobs:
     # actions: read is required on a private repo (see review-automerge.yml).
     permissions: { contents: write, pull-requests: write, actions: read }
     uses: JimmayVV/fleet-ci/.github/workflows/review-automerge.yml@v2
+    secrets:
+      MERGE_APP_CLIENT_ID: ${{ secrets.MERGE_APP_CLIENT_ID }}
+      MERGE_APP_PRIVATE_KEY: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
 ```
 
 ## node-ci inputs worth knowing
@@ -163,8 +172,34 @@ for node-ci.yml.
   zero approving reviews. `rulesets/default-branch.json` is the template;
   edit the check names to match the caller's job names.
 - `CLAUDE_CODE_OAUTH_TOKEN` secret for the review workflow.
+- `MERGE_APP_CLIENT_ID` and `MERGE_APP_PRIVATE_KEY` secrets, in both Actions and
+  Dependabot secrets, so auto-merges deploy and close issues (see "Merge App").
 - `dependabot.yml` with a `github-actions` ecosystem so the `@v2` tag here
   gets bumped as a low-risk PR.
+
+## Merge App
+
+GitHub starts no workflow run for an event made with a workflow's
+`GITHUB_TOKEN`. Arming auto-merge with it makes the merge
+`github-actions[bot]`'s, so the merge starts no `push` run on the base branch
+(no deploy), and the PR's `Closes #N` issues stay open.
+
+So risk.yml, review-automerge.yml and dependabot-automerge.yml arm auto-merge
+with a token for a GitHub App when the caller passes `MERGE_APP_CLIENT_ID` and
+`MERGE_APP_PRIVATE_KEY` (the `merge-token` action). The merge is then the
+App's, and both happen. Without the secrets they fall back to `GITHUB_TOKEN`
+and warn, "Merging as github-actions".
+
+- **One App for the fleet:** private to the owner's account, installed on each
+  caller repo, no webhook. Repository permissions: Contents, Pull requests and
+  Workflows, all read and write (Workflows lets it merge a PR that changes
+  `.github/workflows`, such as a Dependabot actions bump). The token each run
+  makes is scoped to that repo and expires within the hour.
+- **Secrets in each caller repo:** the App's client ID and a private key, as
+  Actions secrets and again as Dependabot secrets: a Dependabot PR's runs read
+  only Dependabot secrets.
+- **Pass them through** in the caller's `risk` and `dependabot` jobs and its
+  review `arm` job, as in "Minimal caller".
 
 ## Releasing a change here
 
