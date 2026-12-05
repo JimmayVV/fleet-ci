@@ -17,6 +17,15 @@ on:
       allow-minor:
         type: boolean
         default: true
+    # A Dependabot PR's runs read Dependabot secrets, not Actions secrets, so a
+    # caller's repo holds these in both (README, "Merge App").
+    secrets:
+      MERGE_APP_CLIENT_ID:
+        description: The merge App's client ID, so merges start push runs and close issues (README, "Merge App")
+        required: false
+      MERGE_APP_PRIVATE_KEY:
+        description: The merge App's private key
+        required: false
 
 permissions:
   contents: write
@@ -64,10 +73,18 @@ jobs:
         with:
           base: ${{ github.event.pull_request.base.ref }}
 
+      - name: Merge token
+        id: merge-token
+        if: steps.guard.outputs.protected == 'true' && steps.tier.outputs.tier == 'low'
+        uses: JimmayVV/fleet-ci/.github/actions/merge-token@v2
+        with:
+          client-id: ${{ secrets.MERGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MERGE_APP_PRIVATE_KEY }}
+
       - name: Arm auto-merge
         if: steps.guard.outputs.protected == 'true' && steps.tier.outputs.tier == 'low'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.merge-token.outputs.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: gh pr merge --auto --${{ inputs.merge-method }} "$PR"

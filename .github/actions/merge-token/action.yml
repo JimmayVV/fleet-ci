@@ -1,0 +1,51 @@
+name: Merge token
+description: >-
+  The token to arm auto-merge with. GitHub starts no workflow run for events made
+  with a workflow's GITHUB_TOKEN, so a PR merged by github-actions[bot] starts no
+  `push` run on its base branch (no deploy), and its "Closes #N" issues stay open.
+  With the caller's merge App configured, the merge is the App's instead, and both
+  happen. Without it, this falls back to GITHUB_TOKEN with a warning.
+
+inputs:
+  client-id:
+    description: The merge App's client ID (the caller's MERGE_APP_CLIENT_ID secret)
+    required: false
+    default: ""
+  private-key:
+    description: The merge App's private key (the caller's MERGE_APP_PRIVATE_KEY secret)
+    required: false
+    default: ""
+
+outputs:
+  token:
+    description: An App installation token for this repo, or GITHUB_TOKEN
+    value: ${{ steps.pick.outputs.token }}
+
+runs:
+  using: composite
+  steps:
+    # Scoped to this repo and to what arming needs. workflows: write lets the merge
+    # land a PR that changes .github/workflows, such as a Dependabot actions bump.
+    - id: app
+      if: inputs.client-id != '' && inputs.private-key != ''
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ inputs.client-id }}
+        private-key: ${{ inputs.private-key }}
+        repositories: ${{ github.event.repository.name }}
+        permission-contents: write
+        permission-pull-requests: write
+        permission-workflows: write
+    - id: pick
+      shell: bash
+      env:
+        APP_TOKEN: ${{ steps.app.outputs.token }}
+        FALLBACK: ${{ github.token }}
+      run: |
+        if [ -n "$APP_TOKEN" ]; then
+          echo "token=$APP_TOKEN" >> "$GITHUB_OUTPUT"
+          echo "arming as the merge App"
+        else
+          echo "token=$FALLBACK" >> "$GITHUB_OUTPUT"
+          echo "::warning title=Merging as github-actions::No MERGE_APP_CLIENT_ID and MERGE_APP_PRIVATE_KEY secrets, so this PR merges as github-actions[bot]: its merge starts no push run (no deploy) and closes no issues. See fleet-ci README, \"Merge App\"."
+        fi
