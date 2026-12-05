@@ -182,7 +182,9 @@ for node-ci.yml.
 GitHub starts no workflow run for an event made with a workflow's
 `GITHUB_TOKEN`. Arming auto-merge with it makes the merge
 `github-actions[bot]`'s, so the merge starts no `push` run on the base branch
-(no deploy), and the PR's `Closes #N` issues stay open.
+(no deploy). The PR's `Closes #N` issues stay open too: GitHub closes them as
+the merger, and the arming token can't write issues. A merge by the App
+without the Issues permission left them open the same way (cancun2026 #93).
 
 So risk.yml, review-automerge.yml and dependabot-automerge.yml arm auto-merge
 with a token for a GitHub App when the caller passes `MERGE_APP_CLIENT_ID` and
@@ -191,10 +193,13 @@ App's, and both happen. Without the secrets they fall back to `GITHUB_TOKEN`
 and warn, "Merging as github-actions".
 
 - **One App for the fleet:** private to the owner's account, installed on each
-  caller repo, no webhook. Repository permissions: Contents, Pull requests and
-  Workflows, all read and write (Workflows lets it merge a PR that changes
-  `.github/workflows`, such as a Dependabot actions bump). The token each run
-  makes is scoped to that repo and expires within the hour.
+  caller repo, no webhook. Repository permissions: Contents, Issues, Pull
+  requests and Workflows, all read and write (Issues lets the merge close the
+  PR's issues; Workflows lets it merge a PR that changes `.github/workflows`,
+  such as a Dependabot actions bump). The token each run makes is scoped to
+  that repo and expires within the hour. The token asks for every one of these,
+  so an App missing one fails the arm step: add a permission to the App, and
+  accept it on each installation, before a release that asks for it.
 - **Secrets in each caller repo:** the App's client ID and a private key, as
   Actions secrets and again as Dependabot secrets: a Dependabot PR's runs read
   only Dependabot secrets.

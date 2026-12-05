@@ -2,9 +2,10 @@ name: Merge token
 description: >-
   The token to arm auto-merge with. GitHub starts no workflow run for events made
   with a workflow's GITHUB_TOKEN, so a PR merged by github-actions[bot] starts no
-  `push` run on its base branch (no deploy), and its "Closes #N" issues stay open.
-  With the caller's merge App configured, the merge is the App's instead, and both
-  happen. Without it, this falls back to GITHUB_TOKEN with a warning.
+  `push` run on its base branch (no deploy). Its "Closes #N" issues also stay open,
+  because the merger can't write issues. With the caller's merge App configured,
+  the merge is the App's instead, and both happen. Without it, this falls back to
+  GITHUB_TOKEN with a warning.
 
 inputs:
   client-id:
@@ -26,6 +27,9 @@ runs:
   steps:
     # Scoped to this repo and to what arming needs. workflows: write lets the merge
     # land a PR that changes .github/workflows, such as a Dependabot actions bump.
+    # issues: write lets the merge close the PR's "Closes #N" issues: GitHub closes
+    # them as the merger, and an App merge without it left them open (cancun2026 #93).
+    # Asking for a permission the App lacks fails the token, so the App gets it first.
     - id: app
       if: inputs.client-id != '' && inputs.private-key != ''
       uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -36,6 +40,7 @@ runs:
         permission-contents: write
         permission-pull-requests: write
         permission-workflows: write
+        permission-issues: write
     - id: pick
       shell: bash
       env:
