@@ -38,6 +38,21 @@ describe("merge-token: pick", () => {
   });
 });
 
+describe("merge-token: the App's token", () => {
+  test("asks for what the merge needs, issues included", () => {
+    const app = action.runs.steps.find((s) => s.id === "app")?.with ?? {};
+    const asked = Object.fromEntries(Object.entries(app).filter(([key]) => key.startsWith("permission-")));
+    // GitHub closes a PR's "Closes #N" issues as the merger: without issues: write
+    // an App merge leaves them open (cancun2026 #93).
+    expect(asked).toEqual({
+      "permission-contents": "write",
+      "permission-pull-requests": "write",
+      "permission-workflows": "write",
+      "permission-issues": "write",
+    });
+  });
+});
+
 // Every step that arms auto-merge must arm it with the merge token: one left on
 // github.token merges as github-actions[bot], which starts no push run.
 const workflows = ["risk.yml", "review-automerge.yml", "dependabot-automerge.yml"];
