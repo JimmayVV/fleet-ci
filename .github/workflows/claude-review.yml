@@ -15,6 +15,13 @@ on:
         description: Repo-specific review instructions appended to the prompt
         type: string
         default: ""
+      runs-on:
+        description: >-
+          The job's runner as JSON: a label ("ubuntu-latest") or a list of labels
+          (["self-hosted","linux"]). A self-hosted one needs gh and curl (README,
+          "Self-hosted runners").
+        type: string
+        default: '"ubuntu-latest"'
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         required: false
@@ -29,9 +36,17 @@ jobs:
   review:
     name: Claude review
     if: github.event.pull_request.user.login != 'dependabot[bot]'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 20
     steps:
+      # claude-code-action installs Claude Code with curl, and the reviewer and the
+      # verdict check below call gh.
+      - name: Check the runner's tools
+        if: runner.environment == 'self-hosted'
+        uses: JimmayVV/fleet-ci/.github/actions/runner-tools@v2
+        with:
+          tools: gh curl
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1

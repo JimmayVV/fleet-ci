@@ -17,6 +17,13 @@ on:
       allow-minor:
         type: boolean
         default: true
+      runs-on:
+        description: >-
+          The job's runner as JSON: a label ("ubuntu-latest") or a list of labels
+          (["self-hosted","linux"]). A self-hosted one needs gh (README, "Self-hosted
+          runners").
+        type: string
+        default: '"ubuntu-latest"'
     # A Dependabot PR's runs read Dependabot secrets, not Actions secrets, so a
     # caller's repo holds these in both (README, "Merge App").
     secrets:
@@ -35,9 +42,15 @@ jobs:
   auto-merge:
     name: Auto-merge Dependabot
     if: github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
     timeout-minutes: 5
     steps:
+      - name: Check the runner's tools
+        if: runner.environment == 'self-hosted'
+        uses: JimmayVV/fleet-ci/.github/actions/runner-tools@v2
+        with:
+          tools: gh
+
       - name: Fetch Dependabot metadata
         id: metadata
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0

@@ -127,6 +127,55 @@ Note that `build-secrets` is exported before the build and e2e steps only, so
 remote cache would apply to those two jobs; the local `.turbo` cache above
 covers all four.
 
+## Self-hosted runners
+
+`risk.yml`, `claude-review.yml`, `review-automerge.yml` and
+`dependabot-automerge.yml` take a `runs-on` input: the jobs' runner as a JSON
+string, so it can be one label or a list. The default, `'"ubuntu-latest"'`, is
+where they always ran, so a caller that doesn't pass it is unaffected.
+`node-ci.yml` doesn't take it yet.
+
+```yaml
+  risk:
+    uses: JimmayVV/fleet-ci/.github/workflows/risk.yml@v2
+    with:
+      runs-on: '["self-hosted","my-repo"]'
+```
+
+- **Who lands there is the caller's call.** A self-hosted runner runs whatever
+  the event hands it, and these workflows run on fork PRs, Dependabot PRs and
+  every PR comment. Pass an expression that sends only trusted events to your
+  runners and everything else to `"ubuntu-latest"`. For a `pull_request` caller
+  that trusts only the owner's PRs from a branch of the repo:
+
+  ```yaml
+      runs-on: >-
+        ${{ github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login == github.repository_owner &&
+        '["self-hosted","my-repo"]' || '"ubuntu-latest"' }}
+  ```
+
+  An `issue_comment` caller has no head repo to read: check
+  `github.event.issue.user.login`, the PR's author, instead.
+- **What the runner needs on PATH.** GitHub's image has all of these; a bare
+  Ubuntu runner may have none:
+
+  | Workflow | Needs |
+  |---|---|
+  | `claude-review.yml` | `gh`, and `curl` (claude-code-action installs Claude Code with it) |
+  | `review-automerge.yml` | `gh`, `jq` |
+  | `risk.yml` | `gh`, `python3` |
+  | `dependabot-automerge.yml` | `gh` |
+
+  Each job's first step, on a self-hosted runner only, checks for its list and
+  fails with "Runner is missing tools" naming what's absent, rather than failing
+  a step halfway with "command not found". Bun and Node come from setup actions,
+  so the runner needs neither.
+- **The arm job waits.** `review-automerge.yml` holds its runner for up to 20
+  minutes while it waits for the head's other runs. With a small pool, several PRs
+  waiting at once can hold every runner until their waits time out (10 minutes
+  each, then "not asking"), so size the pool for it.
+
 ## The review bot
 
 `claude-review.yml` posts one comment per run, and its last line is the verdict.

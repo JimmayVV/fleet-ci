@@ -29,6 +29,13 @@ on:
         description: Login to @mention when a risk:high PR is ready for a human merge. Empty means the repository owner.
         type: string
         default: ""
+      runs-on:
+        description: >-
+          The job's runner as JSON: a label ("ubuntu-latest") or a list of labels
+          (["self-hosted","linux"]). A self-hosted one needs gh and jq (README,
+          "Self-hosted runners").
+        type: string
+        default: '"ubuntu-latest"'
     secrets:
       MERGE_APP_CLIENT_ID:
         description: The merge App's client ID, so merges start push runs and close issues (README, "Merge App")
@@ -51,7 +58,7 @@ jobs:
     if: >-
       github.event.issue.pull_request &&
       contains(github.event.comment.body, 'VERDICT: clean')
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runs-on) }}
     # One run per PR at a time, so two verdicts can't both post the ask.
     concurrency:
       group: review-automerge-${{ github.event.issue.number }}
@@ -60,6 +67,11 @@ jobs:
     # risk:high PR's other runs.
     timeout-minutes: 25
     steps:
+      - name: Check the runner's tools
+        if: runner.environment == 'self-hosted'
+        uses: JimmayVV/fleet-ci/.github/actions/runner-tools@v2
+        with:
+          tools: gh jq
       - name: Check author and label
         id: check
         env:
